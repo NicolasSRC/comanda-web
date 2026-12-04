@@ -23,22 +23,34 @@ export function TablesPage() {
 
   const isAdmin = user?.role === 'ADMIN';
   const zones = useZones(isAdmin);
-  const tables = useTables(zoneId === 'all' ? undefined : zoneId);
+  // Se cargan todas las mesas y el filtro se aplica en el cliente. Así los
+  // selectores de zona no desaparecen al elegir una zona (el endpoint /zonas
+  // solo está disponible para ADMIN).
+  const tables = useTables();
+
+  const allTables = useMemo(() => tables.data?.data ?? [], [tables.data]);
 
   const zoneOptions = useMemo(() => {
     if (isAdmin && zones.data) {
       return zones.data.data.map((zone) => ({ id: zone.id, name: zone.name }));
     }
     const map = new Map<string, string>();
-    for (const table of tables.data?.data ?? []) {
+    for (const table of allTables) {
       map.set(table.zone.id, table.zone.name);
     }
     return [...map.entries()].map(([id, name]) => ({ id, name }));
-  }, [isAdmin, zones.data, tables.data]);
+  }, [isAdmin, zones.data, allTables]);
 
-  const allTables = tables.data?.data ?? [];
-  const free = allTables.filter((table) => table.status === 'FREE').length;
-  const occupied = allTables.length - free;
+  const visibleTables = useMemo(
+    () =>
+      zoneId === 'all'
+        ? allTables
+        : allTables.filter((table) => table.zone.id === zoneId),
+    [allTables, zoneId],
+  );
+
+  const free = visibleTables.filter((table) => table.status === 'FREE').length;
+  const occupied = visibleTables.length - free;
 
   const openOrder = (table: TableSummary) => {
     const order = table.orders[0];
@@ -73,7 +85,7 @@ export function TablesPage() {
       />
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <StatCard label="Mesas" value={String(allTables.length)} icon={<Armchair />} />
+        <StatCard label="Mesas" value={String(visibleTables.length)} icon={<Armchair />} />
         <StatCard
           label="Libres"
           value={String(free)}
@@ -117,7 +129,7 @@ export function TablesPage() {
         <ErrorState message={errorMessage(tables.error)} onRetry={() => void tables.refetch()} />
       )}
 
-      {tables.isSuccess && allTables.length === 0 && (
+      {tables.isSuccess && visibleTables.length === 0 && (
         <EmptyState
           title="No hay mesas en esta zona"
           description="Crea mesas desde la API o cambia el filtro de zona."
@@ -125,9 +137,9 @@ export function TablesPage() {
         />
       )}
 
-      {tables.isSuccess && allTables.length > 0 && (
+      {tables.isSuccess && visibleTables.length > 0 && (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {allTables.map((table) => {
+          {visibleTables.map((table) => {
             const order = table.orders[0];
             const isFree = table.status === 'FREE' || !order;
 
